@@ -9302,6 +9302,11 @@ async function initAds(){
   // 실제 적응형 배너 높이만큼 하단 UI 를 띄운다 (기본 56px)
   try{ A.addListener('bannerAdSizeChanged', s=>{ const h=+(s&&s.height)||0;
     if(h>0) document.documentElement.style.setProperty('--adsz', Math.ceil(h)+'px'); }); }catch(e){}
+  // showBanner 는 광고 요청만 하고 바로 끝나므로, 실제로 받아 왔을 때만 하단 자리를 비운다 (못 받으면 빈 칸이 남던 문제)
+  try{ A.addListener('bannerAdLoaded', ()=>{ _adLoaded=true; if(_bannerOn) document.body.classList.add('has-adbanner'); }); }catch(e){}
+  try{ A.addListener('bannerAdFailedToLoad', err=>{ _adLoaded=false; document.body.classList.remove('has-adbanner');
+    try{ localStorage.setItem('adLastErr', JSON.stringify({ code:err&&err.code, msg:err&&err.message, at:Date.now() })); }catch(e){}
+    console.warn('banner failed', err); }); }catch(e){}
   // 로그인 상태(state-app) 변화를 감지. setState 가 body.className 을 통째로 바꾸므로 has-adbanner 도 복구.
   try{
     new MutationObserver(()=>{ try{ updateBanner(); }catch(e){} })
@@ -9310,22 +9315,23 @@ async function initAds(){
   }catch(e){}
 }
 /* 하단 배너는 로그인 후 모든 화면에 동일하게. 24시간 광고 끄기 중에는 제거. 웹에서는 no-op. */
-let _bannerOn=false;
+let _bannerOn=false, _adLoaded=false;
 async function updateBanner(){
   const A=_admob(); if(!A) return;
   const b=document.body;
   const want = b.classList.contains('state-app') && !_adFree();
   if(want===_bannerOn){
-    if(want && !b.classList.contains('has-adbanner')) b.classList.add('has-adbanner');
+    if(want && _adLoaded && !b.classList.contains('has-adbanner')) b.classList.add('has-adbanner');
     return;
   }
   _bannerOn=want;
   if(want){
+    _adLoaded=false;
     try{ await A.showBanner({ adId:AD_IDS.banner, adSize:'ADAPTIVE_BANNER', position:'BOTTOM_CENTER', margin:0 });
-         if(_bannerOn) b.classList.add('has-adbanner');
-         else { try{ await A.hideBanner(); await A.removeBanner(); }catch(e){} }   // 표시 중에 로그아웃 등으로 취소됨
+         if(!_bannerOn){ try{ await A.hideBanner(); await A.removeBanner(); }catch(e){} }   // 표시 중에 로그아웃 등으로 취소됨
     }catch(e){ _bannerOn=false; }
   }else{
+    _adLoaded=false;
     document.body.classList.remove('has-adbanner');
     try{ await A.hideBanner(); }catch(e){}
     try{ await A.removeBanner(); }catch(e){}
