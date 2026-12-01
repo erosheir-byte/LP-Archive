@@ -9400,6 +9400,7 @@ const firebaseConfig = {
   appId: "1:1032038131088:web:e358c2ac069e58e3143f15",
   measurementId: "G-S436NSLH6Y"
 };
+const GOOGLE_WEB_CLIENT_ID='1032038131088-pgv6aiv1b66njk867s2q4l8kq34aucee.apps.googleusercontent.com';
 
 const $ = s=>document.querySelector(s);
 const setState = s=>{ document.body.className='state-'+s; };
@@ -9643,9 +9644,17 @@ function start(){
       return shareId;
     },
     async logout(){
-      // 앱: 네이티브 구글 세션도 끊어서 다음 로그인 때 계정을 다시 고를 수 있게
-      try{ const GA=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.GoogleAuth; if(GA&&GA.signOut&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()) await GA.signOut(); }catch(e){}
-      return signOut(auth);
+      // Firebase 로그아웃을 먼저: 네이티브 쪽이 실패해도 다음 실행에 로그인 상태가 남지 않게
+      await signOut(auth);
+      // 앱: 네이티브 구글 세션도 끊어서 다음 로그인 때 계정을 다시 고를 수 있게.
+      // 플러그인은 initialize 전에 signOut 하면 앱이 강제 종료되므로(로그인 유지 상태로 켠 경우) 먼저 초기화한다.
+      try{
+        const GA=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.GoogleAuth;
+        if(GA&&GA.signOut&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){
+          await GA.initialize({ clientId:GOOGLE_WEB_CLIENT_ID, scopes:['profile','email'], grantOfflineAccess:false });
+          await GA.signOut();
+        }
+      }catch(e){}
     },
     // 회원 탈퇴: 이 계정의 모든 데이터(Firestore lps·meta, Storage 이미지) + 인증 계정 자체를 삭제.
     // deleteUser 는 최근 로그인 상태를 요구 → requires-recent-login 이면 재인증(이메일=비번, 구글=팝업) 후 재시도.
@@ -9806,7 +9815,7 @@ function start(){
     // 앱(WebView)에서는 네이티브 구글 로그인 플러그인으로 인증 → Firebase 자격증명으로 로그인
     const GA = window.Capacitor.Plugins.GoogleAuth;
     await GA.initialize({
-      clientId: '1032038131088-pgv6aiv1b66njk867s2q4l8kq34aucee.apps.googleusercontent.com',
+      clientId: GOOGLE_WEB_CLIENT_ID,
       scopes: ['profile','email'],
       grantOfflineAccess: false
     });
@@ -9837,7 +9846,7 @@ function start(){
   const acctBtn=$('#acct-btn'), acctMenu=$('#acct-menu');
   if(acctBtn) acctBtn.onclick=e=>{ e.stopPropagation(); acctMenu.classList.toggle('show'); };
   document.addEventListener('click',()=>{ if(acctMenu) acctMenu.classList.remove('show'); });
-  const lo=$('#acct-logout'); if(lo) lo.onclick=()=>{ acctMenu.classList.remove('show'); signOut(auth); };
+  const lo=$('#acct-logout'); if(lo) lo.onclick=()=>{ acctMenu.classList.remove('show'); window.LPCloud.logout(); };
 }
 </script>
 </body>
