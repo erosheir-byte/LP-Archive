@@ -59,7 +59,9 @@ for pat, rep in subs:
 anchor = "INFOPLIST_FILE = App/Info.plist;"
 if pbx.count(anchor) != 2:
     sys.exit(f"pbxproj: '{anchor}' 가 2곳이 아님 ({pbx.count(anchor)})")
+# 배포용(Apple Distribution) 서명: 기본값인 개발용 서명은 등록된 테스트 기기가 있어야 프로파일을 만들 수 있어 실패한다
 pbx = pbx.replace(anchor, "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\t"
+                  "CODE_SIGN_IDENTITY = \"Apple Distribution\";\n\t\t\t\t"
                   f"DEVELOPMENT_TEAM = {TEAM_ID};\n\t\t\t\t" + anchor)
 pbx_path.write_text(pbx)
 
