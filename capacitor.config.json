@@ -3,8 +3,7 @@
   "appName": "Turnit",
   "webDir": "www",
   "server": {
-    "androidScheme": "https",
-    "iosScheme": "https"
+    "androidScheme": "https"
   },
   "ios": {
     "contentInset": "always"
@@ -12,7 +11,8 @@
   "plugins": {
     "GoogleAuth": {
       "scopes": ["profile", "email"],
-      "serverClientId": "1032038131088-pgv6aiv1b66njk867s2q4l8kq34aucee.apps.googleusercontent.com"
+      "serverClientId": "1032038131088-pgv6aiv1b66njk867s2q4l8kq34aucee.apps.googleusercontent.com",
+      "iosClientId": "1032038131088-j2jdccvaj2fn14r1su5uvhc4pqmi483d.apps.googleusercontent.com"
     }
   }
 }

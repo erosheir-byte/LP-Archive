@@ -1,0 +1,144 @@
+name: Release iOS (TestFlight)
+
+# 맥 없이 GitHub 의 macOS 러너에서 iOS 앱을 빌드·서명해 App Store Connect(TestFlight)로 업로드합니다.
+# 서명은 App Store Connect API 키로 자동 서명(클라우드 관리 인증서)을 사용합니다.
+#
+# 사전 준비 — 저장소 Secrets:
+#   ASC_API_KEY_P8 : App Store Connect API 키(.p8) 파일 내용 전체
+#
+# 실행: Actions → "Release iOS (TestFlight)" → Run workflow
+#       versionName(예: 1.7.1), buildNumber(같은 버전 안에서 업로드마다 1 이상 증가) 입력
+
+on:
+  workflow_dispatch:
+    inputs:
+      versionName:
+        description: "버전 이름 (예: 1.7.1)"
+        required: true
+        default: "1.7.1"
+      buildNumber:
+        description: "빌드 번호 (정수, 업로드마다 증가)"
+        required: true
+        default: "1"
+
+permissions:
+  contents: read
+
+env:
+  ASC_KEY_ID: M868HU36RP
+  ASC_ISSUER_ID: a49fe39d-9e57-49be-aad9-fb542b14ac70
+
+jobs:
+  release-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Select newest Xcode (App Store 는 최신 SDK 빌드를 요구)
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Google 로그인 플러그인 iOS 부분을 GoogleSignIn 7 로 교체
+        run: |
+          # GoogleSignIn 6.x 는 개인정보 매니페스트가 없어 App Store 업로드가 거절됨(ITMS-91061)
+          P=node_modules/@codetrix-studio/capacitor-google-auth
+          cp native/GoogleAuthPlugin.swift "$P/ios/Plugin/Plugin.swift"
+          sed -i '' "s/'GoogleSignIn', '~> 6.2.4'/'GoogleSignIn', '~> 7.1'/" "$P/CodetrixStudioCapacitorGoogleAuth.podspec"
+          sed -i '' "s/deployment_target  = '12.0'/deployment_target  = '13.0'/" "$P/CodetrixStudioCapacitorGoogleAuth.podspec"
+          grep -n "GoogleSignIn\|deployment" "$P/CodetrixStudioCapacitorGoogleAuth.podspec"
+
+      - name: Prepare web bundle (www/ 로컬 번들)
+        run: node scripts/prepare-www.mjs
+
+      - name: Add iOS platform
+        run: npx cap add ios
+
+      - name: Configure iOS project (Info.plist · 서명 팀 · 버전 · Apple 로그인)
+        run: python3 scripts/ios-configure.py "${{ github.event.inputs.versionName }}" "${{ github.event.inputs.buildNumber }}"
+
+      - name: Generate app icon + splash
+        run: |
+          npm install --no-save @capacitor/assets
+          mkdir -p assets
+          cat > gen-ios-assets.cjs <<'JS'
+          const sharp = require('sharp');
+          const BG = { r: 14, g: 13, b: 17 };   // #0e0d11
+          (async () => {
+            // App Store 아이콘은 투명(알파) 채널이 있으면 거절되므로 배경색으로 채움
+            await sharp('icons/icon-512.png').resize(1024, 1024, { fit: 'cover' })
+              .flatten({ background: BG }).removeAlpha().png().toFile('assets/icon-only.png');
+            const logo = await sharp('icons/icon-512.png').resize(560, 560).png().toBuffer();
+            for (const f of ['assets/splash.png', 'assets/splash-dark.png']) {
+              await sharp({ create: { width: 2732, height: 2732, channels: 3, background: BG } })
+                .composite([{ input: logo, gravity: 'center' }]).png().toFile(f);
+            }
+          })();
+          JS
+          node gen-ios-assets.cjs
+          npx @capacitor/assets generate --ios --assetPath assets
+
+      - name: Capacitor sync
+        run: npx cap sync ios
+
+      - name: CocoaPods install
+        working-directory: ios/App
+        run: pod install --repo-update
+
+      - name: Write App Store Connect API key
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          if [ -z "$ASC_API_KEY_P8" ]; then
+            echo "::error::ASC_API_KEY_P8 시크릿이 없습니다."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+
+      - name: Archive (자동 서명)
+        working-directory: ios/App
+        run: |
+          xcodebuild archive \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            > "$RUNNER_TEMP/archive.log" 2>&1 || {
+              echo "::error::아카이브 실패 — 오류 줄:"
+              grep -nE "error:|Error |requires a provisioning profile|No profiles|signing" "$RUNNER_TEMP/archive.log" | head -80
+              echo "----- 마지막 60줄 -----"; tail -60 "$RUNNER_TEMP/archive.log"
+              exit 1
+            }
+          tail -20 "$RUNNER_TEMP/archive.log"
+
+      - name: Export + upload to App Store Connect
+        working-directory: ios/App
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Remove API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
