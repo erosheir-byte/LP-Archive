@@ -1,7 +1,7 @@
 name: Release iOS (TestFlight)
 
 # 맥 없이 GitHub 의 macOS 러너에서 iOS 앱을 빌드·서명해 App Store Connect(TestFlight)로 업로드합니다.
-# 서명은 App Store Connect API 키로 자동 서명(클라우드 관리 인증서)을 사용합니다.
+# 서명: App Store Connect API 키로 빌드마다 배포 인증서·프로파일을 만들어 수동 서명하고, 끝나면 해지합니다.
 #
 # 사전 준비 — 저장소 Secrets:
 #   ASC_API_KEY_P8 : App Store Connect API 키(.p8) 파일 내용 전체
@@ -106,7 +106,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$ASC_API_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
 
-      - name: Archive (자동 서명)
+      - name: 배포 서명 준비 (인증서·프로파일 생성, Apple 로그인 기능 켜기)
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey_${{ env.ASC_KEY_ID }}.p8
+        run: python3 scripts/ios-signing.py setup
+
+      - name: Archive (수동 서명 · Apple Distribution)
         working-directory: ios/App
         run: |
           xcodebuild archive \
@@ -115,10 +120,6 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             > "$RUNNER_TEMP/archive.log" 2>&1 || {
               echo "::error::아카이브 실패 — 오류 줄:"
               grep -nE "error:|Error |requires a provisioning profile|No profiles|signing" "$RUNNER_TEMP/archive.log" | head -80
@@ -138,6 +139,13 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: 서명 자원 정리 (이번 빌드의 인증서 해지·프로파일 삭제)
+        if: always()
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/keys/AuthKey_${{ env.ASC_KEY_ID }}.p8
+        run: |
+          if [ -f "$ASC_KEY_PATH" ]; then python3 scripts/ios-signing.py cleanup; fi
 
       - name: Remove API key
         if: always()
