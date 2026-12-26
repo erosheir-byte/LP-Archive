@@ -20,6 +20,12 @@ on:
         description: "빌드 번호 (정수, 업로드마다 증가)"
         required: true
         default: "1"
+      runner:
+        description: "macOS 러너 (arm64 대기가 길면 macos-15-intel)"
+        required: true
+        default: "macos-15-intel"
+        type: choice
+        options: ["macos-15-intel", "macos-15", "macos-26"]
 
 permissions:
   contents: read
@@ -30,7 +36,7 @@ env:
 
 jobs:
   release-ios:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
