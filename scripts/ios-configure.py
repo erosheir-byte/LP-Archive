@@ -51,6 +51,9 @@ subs = [
     (r"MARKETING_VERSION = [^;]+;", f"MARKETING_VERSION = {version};"),
     (r"CURRENT_PROJECT_VERSION = [^;]+;", f"CURRENT_PROJECT_VERSION = {build};"),
     (r'TARGETED_DEVICE_FAMILY = "1,2";', "TARGETED_DEVICE_FAMILY = 1;"),
+    # 수동 서명: 자동 서명은 아카이브를 개발용으로 서명해 등록된 테스트 기기가 필요하다.
+    # 인증서·프로파일은 scripts/ios-signing.py 가 빌드마다 API 로 만들고, 프로파일 이름은 환경변수로 받는다.
+    (r"CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = \"$(IOS_PROFILE_NAME)\";"),
 ]
 for pat, rep in subs:
     pbx, n = re.subn(pat, rep, pbx)
@@ -59,20 +62,9 @@ for pat, rep in subs:
 anchor = "INFOPLIST_FILE = App/Info.plist;"
 if pbx.count(anchor) != 2:
     sys.exit(f"pbxproj: '{anchor}' 가 2곳이 아님 ({pbx.count(anchor)})")
-# 배포용(Apple Distribution) 서명: 기본값인 개발용 서명은 등록된 테스트 기기가 있어야 프로파일을 만들 수 있어 실패한다
 pbx = pbx.replace(anchor, "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\t"
                   "CODE_SIGN_IDENTITY = \"Apple Distribution\";\n\t\t\t\t"
                   f"DEVELOPMENT_TEAM = {TEAM_ID};\n\t\t\t\t" + anchor)
 pbx_path.write_text(pbx)
-
-# 4) 업로드 설정
-(root / "ExportOptions.plist").write_bytes(plistlib.dumps({
-    "method": "app-store-connect",
-    "destination": "upload",
-    "teamID": TEAM_ID,
-    "signingStyle": "automatic",
-    "uploadSymbols": True,
-    "manageAppVersionAndBuildNumber": False,
-}))
 
 print(f"iOS 설정 완료: {APP_NAME} {version} ({build}), bundle {BUNDLE_ID}, team {TEAM_ID}")
