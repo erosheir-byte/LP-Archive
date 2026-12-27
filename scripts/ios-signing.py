@@ -75,6 +75,15 @@ def setup():
     WORK.mkdir(parents=True, exist_ok=True)
     state = {}
 
+    # 0) App Store Connect 에 이 번들 ID 의 앱이 있는지 먼저 확인 (없으면 업로드가 "Error Downloading App Information" 으로 실패)
+    apps = [a["attributes"] for a in api("GET", "/apps?limit=200&fields[apps]=name,bundleId")["data"]]
+    if not any(a["bundleId"] == BUNDLE_ID for a in apps):
+        # 로그가 공개되므로 다른 앱 이름은 출력하지 않는다
+        same = [f"'{a['name']}' → {a['bundleId']}" for a in apps if "turnit" in a["name"].lower()]
+        sys.exit(f"::error::App Store Connect 에 번들 ID {BUNDLE_ID} 인 앱이 없음 "
+                 f"(API 키로 보이는 앱 {len(apps)}개, Turnit: {', '.join(same) or '없음'})")
+    print(f"App Store Connect 앱 확인: {BUNDLE_ID}")
+
     # 1) 앱 ID 찾기 + Apple 로그인 기능 켜기 (프로파일에 entitlement 가 들어가야 함)
     found = api("GET", f"/bundleIds?filter[identifier]={BUNDLE_ID}&include=bundleIdCapabilities&limit=20")
     bundle = next((b for b in found.get("data", []) if b["attributes"]["identifier"] == BUNDLE_ID), None)
@@ -133,7 +142,7 @@ def setup():
     # 5) 업로드 설정 (수동 서명 + 이번 프로파일)
     Path("ios/App/ExportOptions.plist").write_bytes(plistlib.dumps({
         "method": "app-store-connect",
-        "destination": "upload",
+        "destination": "export",
         "teamID": TEAM_ID,
         "signingStyle": "manual",
         "signingCertificate": "Apple Distribution",
