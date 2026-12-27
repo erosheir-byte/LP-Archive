@@ -134,17 +134,26 @@ jobs:
             }
           tail -20 "$RUNNER_TEMP/archive.log"
 
-      - name: Export + upload to App Store Connect
+      - name: Export IPA
         working-directory: ios/App
         run: |
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist ExportOptions.plist \
-            -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -exportPath "$RUNNER_TEMP/export" || {
+              echo "::error::IPA 내보내기 실패 — 상세 로그:"
+              find "$TMPDIR" -name '*.log' -path '*xcdistributionlogs*' -exec grep -hE "error|Error" {} + | cut -c1-600 | tail -40
+              exit 1
+            }
+          ls -la "$RUNNER_TEMP/export"
+
+      - name: Upload to App Store Connect
+        env:
+          API_PRIVATE_KEYS_DIR: ${{ runner.temp }}/keys
+        run: |
+          xcrun altool --upload-app --type ios \
+            --file "$(ls "$RUNNER_TEMP"/export/*.ipa)" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
 
       - name: 서명 자원 정리 (이번 빌드의 인증서 해지·프로파일 삭제)
         if: always()
