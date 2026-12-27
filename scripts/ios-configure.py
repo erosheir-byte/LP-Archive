@@ -67,4 +67,14 @@ pbx = pbx.replace(anchor, "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\
                   f"DEVELOPMENT_TEAM = {TEAM_ID};\n\t\t\t\t" + anchor)
 pbx_path.write_text(pbx)
 
+# 4) Podfile: 광고 플러그인(admob 6.x)은 UMP 2.x 이름으로 작성돼 있어 3.x 에서는 컴파일되지 않는다
+pod_path = root / "Podfile"
+pod = pod_path.read_text()
+pod_anchor = "  # Add your Pods here\n"
+if pod.count(pod_anchor) != 1:
+    sys.exit("Podfile: 'Add your Pods here' 를 찾지 못함")
+pod_path.write_text(pod.replace(pod_anchor, pod_anchor + "  pod 'GoogleUserMessagingPlatform', '2.7.0'\n"))
+# cap add ios 가 이미 3.x 로 잠가 둔 버전을 버리고 다시 고르게 한다
+(root / "Podfile.lock").unlink(missing_ok=True)
+
 print(f"iOS 설정 완료: {APP_NAME} {version} ({build}), bundle {BUNDLE_ID}, team {TEAM_ID}")
