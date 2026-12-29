@@ -35,7 +35,21 @@ env:
   ASC_ISSUER_ID: a49fe39d-9e57-49be-aad9-fb542b14ac70
 
 jobs:
+  check-app:
+    # 맥 러너를 기다리기 전에 API 키와 앱의 번들 ID 부터 확인
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: App Store Connect 앱 확인 (번들 ID)
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          printf '%s\n' "$ASC_API_KEY_P8" > "$ASC_KEY_PATH"
+          python3 scripts/ios-signing.py check
+
   release-ios:
+    needs: check-app
     runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     steps:
       - name: Checkout
