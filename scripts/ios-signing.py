@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""App Store Connect API 로 iOS 배포 서명을 준비/정리한다 (release-ios.yml 에서 실행, macOS 러너 전용).
+"""App Store Connect API 로 iOS 배포 서명을 준비/정리한다 (release-ios.yml 에서 실행, setup/cleanup 은 macOS 전용).
 
+  python3 scripts/ios-signing.py check    # App Store Connect 에 번들 ID 가 맞는 앱이 있는지 확인 (리눅스에서도 가능)
   python3 scripts/ios-signing.py setup    # 인증서·App Store 프로파일 생성, 키체인에 설치, Apple 로그인 기능 켜기
   python3 scripts/ios-signing.py cleanup  # 이번 빌드에서 만든 인증서 해지·프로파일 삭제
 
@@ -71,11 +72,8 @@ def api(method, path, data=None):
         sys.exit(f"App Store Connect API {method} {path} → HTTP {e.code}\n{detail}")
 
 
-def setup():
-    WORK.mkdir(parents=True, exist_ok=True)
-    state = {}
-
-    # 0) App Store Connect 에 이 번들 ID 의 앱이 있는지 먼저 확인 (없으면 업로드가 "Error Downloading App Information" 으로 실패)
+def check():
+    # App Store Connect 에 이 번들 ID 의 앱이 있는지 먼저 확인 (없으면 업로드가 "Error Downloading App Information" 으로 실패)
     apps = [a["attributes"] for a in api("GET", "/apps?limit=200&fields[apps]=name,bundleId")["data"]]
     if not any(a["bundleId"] == BUNDLE_ID for a in apps):
         # 로그가 공개되므로 다른 앱 이름은 출력하지 않는다
@@ -83,6 +81,11 @@ def setup():
         sys.exit(f"::error::App Store Connect 에 번들 ID {BUNDLE_ID} 인 앱이 없음 "
                  f"(API 키로 보이는 앱 {len(apps)}개, Turnit: {', '.join(same) or '없음'})")
     print(f"App Store Connect 앱 확인: {BUNDLE_ID}")
+
+
+def setup():
+    WORK.mkdir(parents=True, exist_ok=True)
+    state = {}
 
     # 1) 앱 ID 찾기 + Apple 로그인 기능 켜기 (프로파일에 entitlement 가 들어가야 함)
     found = api("GET", f"/bundleIds?filter[identifier]={BUNDLE_ID}&include=bundleIdCapabilities&limit=20")
@@ -172,4 +175,4 @@ def cleanup():
 
 
 if __name__ == "__main__":
-    {"setup": setup, "cleanup": cleanup}[sys.argv[1]]()
+    {"check": check, "setup": setup, "cleanup": cleanup}[sys.argv[1]]()
